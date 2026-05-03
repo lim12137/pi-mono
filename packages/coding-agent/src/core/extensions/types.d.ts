@@ -945,10 +945,7 @@ export interface ResolvedCommand extends RegisteredCommand {
 	invocationName: string;
 }
 /** Handler function type for events */
-export type ExtensionHandler<E, R = undefined> = (
-	event: E,
-	ctx: ExtensionContext,
-) => Promise<R | undefined> | R | undefined;
+export type ExtensionHandler<E, _R = undefined> = (event: E, ctx: ExtensionContext) => Promise<any> | any;
 /**
  * ExtensionAPI passed to extension factory functions.
  */

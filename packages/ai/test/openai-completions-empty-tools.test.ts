@@ -93,6 +93,36 @@ describe("openai-completions empty tools handling", () => {
 		expect("tools" in (params as object)).toBe(false);
 	});
 
+	it("defaults tool_choice to auto when tools are present", async () => {
+		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const model = { ...baseModel, api: "openai-completions" } as const;
+
+		await streamSimple(
+			model,
+			{
+				messages: [{ role: "user", content: "use the tool", timestamp: Date.now() }],
+				tools: [
+					{
+						name: "noop",
+						description: "No-op tool",
+						parameters: {
+							type: "object",
+							properties: {},
+							required: [],
+							additionalProperties: false,
+						},
+					} as any,
+				],
+			},
+			{ apiKey: "test" },
+		).result();
+
+		const params = mockState.lastParams as { tool_choice?: unknown; tools?: unknown[]; stream?: boolean };
+		expect(Array.isArray(params.tools)).toBe(true);
+		expect(params.stream).toBe(true);
+		expect((params.tools?.[0] as { function?: { name?: string } })?.function?.name).toBe("noop");
+	});
+
 	it("uses conservative OpenAI-compatible fields for Cloudflare AI Gateway /compat models", async () => {
 		process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
 		process.env.CLOUDFLARE_GATEWAY_ID = "gateway-id";

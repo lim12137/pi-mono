@@ -7,6 +7,9 @@ import {
 	AuthStorage,
 	type CreateAgentSessionResult,
 	createAgentSession,
+	createBashToolDefinition,
+	createReadToolDefinition,
+	createWriteToolDefinition,
 	ModelRegistry,
 	SessionManager,
 } from "@mariozechner/pi-coding-agent";
@@ -251,6 +254,48 @@ function toModelCard(model: Model<any>): OpenAIModelCard {
 	};
 }
 
+function createGatewayToolAliases(cwd: string) {
+	const read = createReadToolDefinition(cwd) as any;
+	const bash = createBashToolDefinition(cwd) as any;
+	const write = createWriteToolDefinition(cwd) as any;
+
+	return [
+		{
+			...read,
+			name: "default_api:read",
+			label: "default_api:read",
+			description: `${read.description} Alias for compatibility with legacy tool names.`,
+		},
+		{
+			...read,
+			name: "read_file",
+			label: "read_file",
+			description: `${read.description} Alias for compatibility with legacy tool names.`,
+			prepareArguments: (args: any) => ({
+				path: args?.path ?? args?.file_path,
+				offset: args?.offset,
+				limit: args?.limit,
+			}),
+		},
+		{
+			...bash,
+			name: "default_api:bash",
+			label: "default_api:bash",
+			description: `${bash.description} Alias for compatibility with legacy tool names.`,
+		},
+		{
+			...write,
+			name: "write_file",
+			label: "write_file",
+			description: `${write.description} Alias for compatibility with legacy tool names.`,
+			prepareArguments: (args: any) => ({
+				path: args?.path ?? args?.file_path,
+				content: args?.content,
+			}),
+		},
+	];
+}
+
 async function createSessionFromRequest(
 	request: OpenAIChatCompletionRequest,
 	cwd: string,
@@ -273,6 +318,7 @@ async function createSessionFromRequest(
 		authStorage,
 		modelRegistry,
 		sessionManager: SessionManager.inMemory(cwd),
+		customTools: createGatewayToolAliases(cwd),
 	});
 
 	const promptMessages = request.messages.filter((message) => message.role !== "system");
