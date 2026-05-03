@@ -96,7 +96,7 @@ interface PiToolExecutionSummary {
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const DEFAULT_UPSTREAM_PROVIDER = "local-openai";
-const DEFAULT_UPSTREAM_BASE_URL = "http://127.0.0.1:18080";
+const DEFAULT_UPSTREAM_BASE_URL = "http://127.0.0.1:18080/v1";
 const DEFAULT_UPSTREAM_MODEL = "DeepSeek-V3.2";
 const DEFAULT_UPSTREAM_API_KEY = "sk-local-placeholder";
 
