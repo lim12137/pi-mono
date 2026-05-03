@@ -8,6 +8,10 @@
 
 - 新增独立包 `packages/openai-gateway`
 - 新增 HTTP 服务入口 `pi-openai-gateway`
+- 默认上游已接入：
+  - `baseUrl: http://127.0.0.1:18080`
+  - `model: DeepSeek-V3.2`
+  - `apiKey: 任意占位值即可`
 - 支持接口：
   - `GET /health`
   - `GET /v1/models`

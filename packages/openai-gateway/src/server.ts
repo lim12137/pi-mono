@@ -36,6 +36,9 @@ export interface OpenAIGatewayOptions {
 	port?: number;
 	apiKey?: string;
 	cwd?: string;
+	upstreamBaseUrl?: string;
+	upstreamModel?: string;
+	upstreamApiKey?: string;
 }
 
 export interface OpenAIGatewayServer {
@@ -92,6 +95,10 @@ interface PiToolExecutionSummary {
 }
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
+const DEFAULT_UPSTREAM_PROVIDER = "local-openai";
+const DEFAULT_UPSTREAM_BASE_URL = "http://127.0.0.1:18080";
+const DEFAULT_UPSTREAM_MODEL = "DeepSeek-V3.2";
+const DEFAULT_UPSTREAM_API_KEY = "sk-local-placeholder";
 
 function nowSeconds(): number {
 	return Math.floor(Date.now() / 1000);
@@ -247,6 +254,7 @@ function toModelCard(model: Model<any>): OpenAIModelCard {
 async function createSessionFromRequest(
 	request: OpenAIChatCompletionRequest,
 	cwd: string,
+	options: OpenAIGatewayOptions = {},
 ): Promise<{
 	session: CreateAgentSessionResult["session"];
 	model: Model<any>;
@@ -256,8 +264,7 @@ async function createSessionFromRequest(
 		throw new Error("Request must include at least one message.");
 	}
 
-	const authStorage = AuthStorage.create();
-	const modelRegistry = ModelRegistry.create(authStorage);
+	const { authStorage, modelRegistry } = createConfiguredModelRegistry(options);
 	const model = getRequestedModel(modelRegistry.getAvailable(), request.model);
 
 	const { session } = await createAgentSession({
@@ -331,6 +338,38 @@ function writeSseChunk(res: ServerResponse, chunk: unknown): void {
 	res.write(`data: ${JSON.stringify(chunk)}\n\n`);
 }
 
+function createConfiguredModelRegistry(options: OpenAIGatewayOptions): {
+	authStorage: AuthStorage;
+	modelRegistry: ModelRegistry;
+} {
+	const authStorage = AuthStorage.inMemory();
+	const modelRegistry = ModelRegistry.inMemory(authStorage);
+	const upstreamBaseUrl = options.upstreamBaseUrl ?? process.env.PI_UPSTREAM_BASE_URL ?? DEFAULT_UPSTREAM_BASE_URL;
+	const upstreamModel = options.upstreamModel ?? process.env.PI_UPSTREAM_MODEL ?? DEFAULT_UPSTREAM_MODEL;
+	const upstreamApiKey = options.upstreamApiKey ?? process.env.PI_UPSTREAM_API_KEY ?? DEFAULT_UPSTREAM_API_KEY;
+
+	authStorage.setRuntimeApiKey(DEFAULT_UPSTREAM_PROVIDER, upstreamApiKey);
+	modelRegistry.registerProvider(DEFAULT_UPSTREAM_PROVIDER, {
+		name: "Local OpenAI Compatible",
+		baseUrl: upstreamBaseUrl,
+		apiKey: upstreamApiKey,
+		api: "openai-completions",
+		models: [
+			{
+				id: upstreamModel,
+				name: upstreamModel,
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 128000,
+				maxTokens: 16384,
+			},
+		],
+	});
+
+	return { authStorage, modelRegistry };
+}
+
 function summarizeToolResult(result: unknown): string | undefined {
 	if (!result || typeof result !== "object") return undefined;
 	const content = (result as { content?: Array<{ type?: string; text?: string }> }).content;
@@ -342,17 +381,21 @@ function summarizeToolResult(result: unknown): string | undefined {
 		.trim();
 }
 
-async function handleModels(res: ServerResponse, cwd: string): Promise<void> {
-	const authStorage = AuthStorage.create();
-	const modelRegistry = ModelRegistry.create(authStorage);
+async function handleModels(res: ServerResponse, cwd: string, options: OpenAIGatewayOptions): Promise<void> {
+	const { modelRegistry } = createConfiguredModelRegistry(options);
 	const models = modelRegistry.getAvailable().map(toModelCard);
 	sendJson(res, 200, { object: "list", data: models, cwd });
 }
 
-async function handleChat(req: IncomingMessage, res: ServerResponse, cwd: string): Promise<void> {
+async function handleChat(
+	req: IncomingMessage,
+	res: ServerResponse,
+	cwd: string,
+	options: OpenAIGatewayOptions,
+): Promise<void> {
 	const body = await readJsonBody<OpenAIChatCompletionRequest>(req);
 	const isStream = Boolean(body.stream);
-	const { session, model, prompt } = await createSessionFromRequest(body, cwd);
+	const { session, model, prompt } = await createSessionFromRequest(body, cwd, options);
 	const sessionId = session.sessionId;
 	const toolCalls = new Map<string, PiToolCallSummary>();
 	const toolExecutionSummary: PiToolExecutionSummary[] = [];
@@ -559,12 +602,12 @@ export function createGatewayHandler(options: OpenAIGatewayOptions = {}) {
 			}
 
 			if (req.method === "GET" && req.url === "/v1/models") {
-				await handleModels(res, cwd);
+				await handleModels(res, cwd, options);
 				return;
 			}
 
 			if (req.method === "POST" && req.url === "/v1/chat/completions") {
-				await handleChat(req, res, cwd);
+				await handleChat(req, res, cwd, options);
 				return;
 			}
 
